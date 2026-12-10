@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Los Premios del Grupo</title>
-<meta name="claude:search" content="Aplicación de votación para un grupo de amigos con 10 categorías divertidas (el más gracioso, el más dormilón, etc.). Cada amigo elige su nombre y vota; nadie puede votar por sí mismo. El organizador ve los resultados en una presentación estilo película con suspenso y ganador. Parecido a unos premios Oscar entre amigos.">
+<meta name="claude:search" content="Aplicación de votación para un grupo de amigos con 10 categorías divertidas (el más gracioso, el más dormilón, etc.). Cada amigo elige su nombre y vota; nadie puede votar por sí mismo. El organizador entra con contraseña para ver los resultados en una presentación estilo película con suspenso y ganador. Parecido a unos premios Oscar entre amigos.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <style>
 :root{color-scheme:dark;--bg:#0b0b10;--card:#16161f;--ink:#f4efe3;--mut:#9a9588;--gold:#e8b84a;--red:#b3202f;--line:#2b2b38;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
@@ -57,37 +57,33 @@ select{width:100%;padding:11px;border-radius:10px;background:#0f0f17;color:var(-
 const PEOPLE=["Daniel","Fer","Dash","Samu","Chris","Dering","Dylan","Felipe","Ibi","Johel","Ricardo","Valde","Zulay"];
 const QS=["¿Quién es el más gracioso del grupo?","¿Quién es el más inteligente?","¿Quién es el más dormilón?","¿Quién es el más probable que se vuelva famoso?","¿Quién es el más aventurero?","¿Quién es el que da los mejores consejos?","¿Quién es el más distraído?","¿Quién es el más probable que se haga millonario?","¿Quién es el más cariñoso del grupo?","¿Quién es el más probable que termine siendo presidente del grupo?"];
 const $=s=>document.querySelector(s),app=$('#app');
-let db=null,owner=false,tab='vote';
+let tab='vote';
 const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const msg=t=>app.replaceChildren(el('div','msg',t));
 
-async function votedSet(){
-  const snap=await db.collection('voted').get();
-  return new Set(snap.docs.map(d=>(d.data()||{}).name).filter(Boolean));
-}
+let adminPw='';
 
 async function renderVote(){
   msg('Cargando…');
-  if(!db){msg('No se pudo conectar. Abre el link de nuevo o pídele acceso al organizador.');return}
   let done;
-  try{done=await votedSet()}catch(e){msg('No se pudo cargar la lista. Intenta de nuevo.');return}
+  try{
+    const r=await fetch('/api/state',{cache:'no-store'});
+    if(!r.ok)throw 0;
+    done=new Set((await r.json()).voted);
+  }catch(e){msg('No se pudo cargar la lista. Recarga la página.');return}
   const left=PEOPLE.filter(p=>!done.has(p));
   if(!left.length){msg('🎉 ¡Ya votaron todos! Esperen los resultados.');return}
-
   const box=el('div'),who=el('div','q');
   who.append(el('b','','¿Quién eres tú?'));
   const me=el('select');me.append(new Option('Elige tu nombre…',''));
   left.forEach(p=>me.append(new Option(p,p)));
   who.append(me);box.append(who);
-
   const qbox=el('div'),err=el('div','err'),b=el('button','btn gold big','Enviar mis votos');
-  const sels=[];
-  b.hidden=true;
+  const sels=[];b.hidden=true;
   function build(){
     qbox.replaceChildren();sels.length=0;err.textContent='';
-    b.hidden=!me.value;
-    if(!me.value)return;
+    b.hidden=!me.value;if(!me.value)return;
     QS.forEach((q,i)=>{
       const d=el('div','q');d.append(el('b','',(i+1)+'. '+q));
       const s=el('select');s.append(new Option('Elige a alguien…',''));
@@ -103,21 +99,33 @@ async function renderVote(){
     if(a.includes(name)){err.textContent='No puedes votar por ti mismo.';return}
     b.disabled=true;err.textContent='';
     try{
-      const prev=await db.collection('voted').doc(name).get();
-      if(prev.exists){msg('Ese nombre ya votó.');return}
-      await db.collection('votes').doc(crypto.randomUUID()).set({answers:a,t:Date.now()});
-      await db.collection('voted').doc(name).set({name:name,t:Date.now()});
+      const r=await fetch('/api/vote',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,answers:a})});
+      if(r.status===409){msg('Ese nombre ya votó. Recarga la página.');return}
+      if(!r.ok)throw 0;
       msg('🎉 ¡Gracias, '+name+'! Tus votos quedaron guardados de forma anónima.');
     }catch(e){b.disabled=false;err.textContent='No se pudo guardar. Intenta de nuevo.'}
   };
   box.append(qbox,err,b);app.replaceChildren(box);
 }
 
-async function renderRes(){
-  msg('Contando votos…');
-  let docs;
-  try{docs=(await db.collection('votes').get()).docs.map(d=>d.data())}
-  catch(e){msg('No se pudieron leer los resultados.');return}
+function askPw(bad){
+  const box=el('div','q'),i=el('input'),err=el('div','err',bad?'Contraseña incorrecta.':''),b=el('button','btn gold big','Entrar');
+  box.append(el('b','','Contraseña del organizador'));
+  i.type='password';i.style.cssText='width:100%;padding:11px;border-radius:10px;background:#0f0f17;color:var(--ink);border:1px solid var(--line);font:1rem system-ui,sans-serif';
+  b.onclick=async()=>{
+    adminPw=i.value;msg('Contando votos…');
+    try{
+      const r=await fetch('/api/results',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:adminPw})});
+      if(r.status===401){adminPw='';askPw(true);return}
+      if(!r.ok)throw 0;
+      renderRes((await r.json()).votes);
+    }catch(e){msg('No se pudieron leer los resultados.')}
+  };
+  i.onkeydown=e=>{if(e.key==='Enter')b.click()};
+  box.append(i,err,b);app.replaceChildren(box);
+}
+
+async function renderRes(docs){
   const valid=docs.filter(d=>d&&Array.isArray(d.answers));
   const res=QS.map((q,i)=>{
     const c={};valid.forEach(v=>{const p=v.answers[i];if(PEOPLE.includes(p))c[p]=(c[p]||0)+1});
@@ -155,17 +163,12 @@ async function renderRes(){
 
 function show(){
   document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t.dataset.t===tab));
-  tab==='res'&&owner?renderRes():renderVote();
+  tab==='res'?askPw():renderVote();
 }
 document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{tab=t.dataset.t;show()});
-
-(async()=>{
-  let user=null;
-  try{db=await claude.use('db');user=await claude.use('user');owner=user?!!(await user.isOwner()):false}catch(e){db=null}
-  $('#sub').textContent=owner?'Eres el organizador: comparte el link y mira los resultados cuando todos voten.':'Elige tu nombre y vota en secreto. No puedes votar por ti mismo.';
-  if(owner)$('#tabs').hidden=false;
-  show();
-})();
+$('#sub').textContent='Elige tu nombre y vota. No puedes votar por ti mismo.';
+$('#tabs').hidden=false;
+show();
 </script>
 </body>
 </html>
