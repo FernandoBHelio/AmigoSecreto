@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Los Premios del Grupo</title>
+<meta name="claude:search" content="Aplicación de votación para un grupo de amigos con 10 categorías divertidas (el más gracioso, el más dormilón, etc.). Cada amigo elige su nombre y vota; nadie puede votar por sí mismo. El organizador ve los resultados en una presentación estilo película con suspenso y ganador. Parecido a unos premios Oscar entre amigos.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{color-scheme:dark;--bg:#0b0b10;--card:#16161f;--ink:#f4efe3;--mut:#9a9588;--gold:#e8b84a;--red:#b3202f;--line:#2b2b38;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font-family:Georgia,'Times New Roman',serif}
+body{min-height:100vh}
+.wrap{max-width:640px;margin:0 auto;padding:20px 16px 60px}
+h1{font-size:2rem;margin:.2em 0;text-align:center;color:var(--gold);letter-spacing:.04em}
+.sub{text-align:center;color:var(--mut);margin-bottom:20px;font-family:system-ui,sans-serif;font-size:.95rem}
+.tabs{display:flex;gap:8px;justify-content:center;margin-bottom:18px;font-family:system-ui,sans-serif}
+button{font:inherit;cursor:pointer}
+button:disabled{opacity:.5;cursor:default}
+.tab,.btn{background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:999px;padding:10px 18px}
+.tab.on,.btn.gold{background:var(--gold);color:#1a1405;border-color:var(--gold);font-weight:700}
+.q{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+.q b{display:block;margin-bottom:8px;font-size:1.02rem}
+select{width:100%;padding:11px;border-radius:10px;background:#0f0f17;color:var(--ink);border:1px solid var(--line);font:1rem system-ui,sans-serif}
+.msg{text-align:center;color:var(--mut);font-family:system-ui,sans-serif;padding:30px 0}
+.big{width:100%;padding:15px;font-size:1.05rem;margin-top:8px}
+.err{color:#ff8a8a;text-align:center;font-family:system-ui,sans-serif;min-height:1.4em}
+#cine{min-height:70vh;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;background:radial-gradient(ellipse at 50% 30%,#2a1a1f 0,#0b0b10 70%);border-radius:16px;border:1px solid var(--line);padding:26px 16px;overflow:hidden}
+.fade{animation:f 1s both}
+@keyframes f{from{opacity:0;transform:translateY(14px) scale(.97)}to{opacity:1;transform:none}}
+.cat{font-size:1.5rem;line-height:1.25;margin:8px 0 18px}
+.nom{font-size:1.4rem;margin:8px 0;color:var(--ink);animation:f .9s both}
+.small{font:.85rem system-ui,sans-serif;color:var(--mut);letter-spacing:.2em;text-transform:uppercase}
+.win{font-size:2.8rem;color:var(--gold);margin:10px 0;text-shadow:0 0 28px rgba(232,184,74,.7);animation:pop 1.2s both}
+@keyframes pop{0%{opacity:0;transform:scale(.4);filter:blur(8px)}60%{transform:scale(1.12)}100%{opacity:1;transform:none;filter:none}}
+.bars{width:100%;max-width:420px;margin-top:14px;text-align:left;font:.9rem system-ui,sans-serif}
+.bar{display:flex;align-items:center;gap:8px;margin:5px 0}
+.bar i{display:block;height:10px;border-radius:5px;background:var(--gold);width:0;transition:width 1.4s ease}
+.bar span:first-child{width:70px}
+.dots{font-size:2rem;letter-spacing:.3em;animation:b 1s infinite}
+@keyframes b{50%{opacity:.2}}
+.list{width:100%;max-width:440px;text-align:left;font-family:system-ui,sans-serif}
+.list div{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
+.list b{color:var(--gold)}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>🏆 Los Premios del Grupo</h1>
+<div class="sub" id="sub">Cargando…</div>
+<div class="tabs" id="tabs" hidden>
+<button class="tab on" data-t="vote">Votar</button>
+<button class="tab" data-t="res">Resultados 🎬</button>
+</div>
+<div id="app"></div>
+</div>
+<script>
+const PEOPLE=["Daniel","Fer","Dash","Samu","Chris","Dering","Dylan","Felipe","Ibi","Johel","Ricardo","Valde","Zulay"];
+const QS=["¿Quién es el más gracioso del grupo?","¿Quién es el más inteligente?","¿Quién es el más dormilón?","¿Quién es el más probable que se vuelva famoso?","¿Quién es el más aventurero?","¿Quién es el que da los mejores consejos?","¿Quién es el más distraído?","¿Quién es el más probable que se haga millonario?","¿Quién es el más cariñoso del grupo?","¿Quién es el más probable que termine siendo presidente del grupo?"];
+const $=s=>document.querySelector(s),app=$('#app');
+let db=null,owner=false,tab='vote';
+const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const msg=t=>app.replaceChildren(el('div','msg',t));
+
+async function votedSet(){
+  const snap=await db.collection('voted').get();
+  return new Set(snap.docs.map(d=>(d.data()||{}).name).filter(Boolean));
+}
+
+async function renderVote(){
+  msg('Cargando…');
+  if(!db){msg('No se pudo conectar. Abre el link de nuevo o pídele acceso al organizador.');return}
+  let done;
+  try{done=await votedSet()}catch(e){msg('No se pudo cargar la lista. Intenta de nuevo.');return}
+  const left=PEOPLE.filter(p=>!done.has(p));
+  if(!left.length){msg('🎉 ¡Ya votaron todos! Esperen los resultados.');return}
+
+  const box=el('div'),who=el('div','q');
+  who.append(el('b','','¿Quién eres tú?'));
+  const me=el('select');me.append(new Option('Elige tu nombre…',''));
+  left.forEach(p=>me.append(new Option(p,p)));
+  who.append(me);box.append(who);
+
+  const qbox=el('div'),err=el('div','err'),b=el('button','btn gold big','Enviar mis votos');
+  const sels=[];
+  b.hidden=true;
+  function build(){
+    qbox.replaceChildren();sels.length=0;err.textContent='';
+    b.hidden=!me.value;
+    if(!me.value)return;
+    QS.forEach((q,i)=>{
+      const d=el('div','q');d.append(el('b','',(i+1)+'. '+q));
+      const s=el('select');s.append(new Option('Elige a alguien…',''));
+      PEOPLE.filter(p=>p!==me.value).forEach(p=>s.append(new Option(p,p)));
+      d.append(s);sels.push(s);qbox.append(d);
+    });
+  }
+  me.onchange=build;
+  b.onclick=async()=>{
+    const name=me.value,a=sels.map(s=>s.value);
+    if(!name){err.textContent='Elige tu nombre primero.';return}
+    if(a.includes('')){err.textContent='Faltan preguntas por responder.';return}
+    if(a.includes(name)){err.textContent='No puedes votar por ti mismo.';return}
+    b.disabled=true;err.textContent='';
+    try{
+      const prev=await db.collection('voted').doc(name).get();
+      if(prev.exists){msg('Ese nombre ya votó.');return}
+      await db.collection('votes').doc(crypto.randomUUID()).set({answers:a,t:Date.now()});
+      await db.collection('voted').doc(name).set({name:name,t:Date.now()});
+      msg('🎉 ¡Gracias, '+name+'! Tus votos quedaron guardados de forma anónima.');
+    }catch(e){b.disabled=false;err.textContent='No se pudo guardar. Intenta de nuevo.'}
+  };
+  box.append(qbox,err,b);app.replaceChildren(box);
+}
+
+async function renderRes(){
+  msg('Contando votos…');
+  let docs;
+  try{docs=(await db.collection('votes').get()).docs.map(d=>d.data())}
+  catch(e){msg('No se pudieron leer los resultados.');return}
+  const valid=docs.filter(d=>d&&Array.isArray(d.answers));
+  const res=QS.map((q,i)=>{
+    const c={};valid.forEach(v=>{const p=v.answers[i];if(PEOPLE.includes(p))c[p]=(c[p]||0)+1});
+    const arr=Object.entries(c).sort((a,b)=>b[1]-a[1]);
+    const top=arr.length?arr[0][1]:0;
+    return {q,arr,top,winners:arr.filter(x=>x[1]===top).map(x=>x[0])};
+  });
+  const cine=el('div');cine.id='cine';app.replaceChildren(cine);
+  const next=btn=>new Promise(r=>{const b=el('button','btn gold',btn);b.style.marginTop='26px';b.onclick=()=>{b.remove();r()};cine.append(b)});
+  cine.replaceChildren(el('div','small fade','Una producción de la pandilla'),el('div','cat fade','LOS PREMIOS DEL GRUPO'),el('div','small fade',valid.length+' votantes · 10 categorías'));
+  if(!valid.length){cine.append(el('div','msg','Todavía no hay votos. ¡Comparte el link!'));return}
+  await next('▶ Comenzar');
+  for(let i=0;i<res.length;i++){
+    const r=res[i];
+    cine.replaceChildren(el('div','small fade','Categoría '+(i+1)+' de 10'),el('div','cat fade',r.q.replace(/^¿|\?$/g,'')));
+    await sleep(1800);
+    cine.append(el('div','small','Los nominados son…'));
+    for(const [n] of r.arr.slice(0,4)){await sleep(1100);cine.append(el('div','nom',n))}
+    await sleep(1000);cine.append(el('div','dots','• • •'));
+    await sleep(2200);
+    cine.replaceChildren(el('div','small fade','Y el ganador es…'));
+    await sleep(2200);
+    cine.append(el('div','win',r.winners.join(' & ')));
+    cine.append(el('div','small',r.top+(r.top===1?' voto':' votos')+(r.winners.length>1?' · ¡empate!':'')));
+    const bars=el('div','bars');
+    r.arr.slice(0,6).forEach(([n,c])=>{const row=el('div','bar'),i2=el('i');i2.dataset.w=(c/r.top*100)+'%';row.append(el('span','',n),i2,el('span','',c));bars.append(row)});
+    cine.append(bars);
+    await sleep(100);bars.querySelectorAll('i').forEach(x=>x.style.width=x.dataset.w);
+    await next(i<res.length-1?'Siguiente categoría →':'Ver créditos finales');
+  }
+  const list=el('div','list');
+  res.forEach((r,i)=>{const d=el('div');d.append(el('span','',QS[i].replace(/^¿Quién es (el que |el )?|\?$/g,'')),el('b','',r.winners.join(' & ')));list.append(d)});
+  cine.replaceChildren(el('div','small fade','Fin'),el('div','cat fade','Los ganadores'),list);
+}
+
+function show(){
+  document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t.dataset.t===tab));
+  tab==='res'&&owner?renderRes():renderVote();
+}
+document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{tab=t.dataset.t;show()});
+
+(async()=>{
+  let user=null;
+  try{db=await claude.use('db');user=await claude.use('user');owner=user?!!(await user.isOwner()):false}catch(e){db=null}
+  $('#sub').textContent=owner?'Eres el organizador: comparte el link y mira los resultados cuando todos voten.':'Elige tu nombre y vota en secreto. No puedes votar por ti mismo.';
+  if(owner)$('#tabs').hidden=false;
+  show();
+})();
+</script>
+</body>
+</html>
