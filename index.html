@@ -78,9 +78,19 @@ const msg=t=>app.replaceChildren(el('div','msg',t));
 /* Foto circular; si no existe el archivo (ej. Ricardo) queda la inicial */
 function photo(name,size){
   const w=el('div','ph '+size,name[0]);
-  const im=new Image();im.alt=name;
+  w.setAttribute('role','img');
+  w.setAttribute('aria-label','Foto de '+name);
+  const base='img/'+(FOTOS[name]||name);
+  const extensions=['.jpeg','.jpg','.png','.webp'];
+  let attempt=0;
+  const im=new Image();
+  im.alt='Foto de '+name;
   im.onload=()=>w.replaceChildren(im);
-  im.src='img/'+(FOTOS[name]||name)+'.jpeg';
+  im.onerror=()=>{
+    attempt++;
+    if(attempt<extensions.length)im.src=base+extensions[attempt];
+  };
+  im.src=base+extensions[attempt];
   return w;
 }
 
